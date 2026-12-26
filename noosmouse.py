@@ -1,4 +1,4 @@
-"""nooskeyclone: move and click the mouse from the keyboard (Windows).
+"""noosmouse: move and click the mouse from the keyboard (Windows).
 
 Right Ctrl, tapped on its own   turn mouse mode on or off; a red ring marks the
         pointer while it is on
@@ -24,7 +24,7 @@ Alt+1   magnify a square around the pointer, and turn mouse mode on. While it is
         off (mouse mode stays). Hold Z to keep it still and move the pointer over what it
         shows: Q W E work there, and letting go puts the pointer at that place
 PageUp PageDown Home End scroll up, down, left, right (hold to repeat)
-Backspace go back | F12 quit nooskeyclone
+Backspace go back | F12 quit noosmouse
 Esc, Caps Lock, left Shift, shortcuts with Ctrl, Alt or Win, F1-F11, PrtSc and media keys work as usual.
 """
 import ctypes
@@ -771,7 +771,7 @@ class Lens:
         self.thread = None
         self.window_class = WindowClass(
             procedure=ctypes.cast(user32.DefWindowProcW, w.LPVOID).value,
-            background=gdi32.CreateSolidBrush(0x303BFF), name="nooskeycloneLens")
+            background=gdi32.CreateSolidBrush(0x303BFF), name="noosmouseLens")
         user32.RegisterClassW(ctypes.byref(self.window_class))
 
     def seen(self):
@@ -796,7 +796,7 @@ class Lens:
         # Topmost, layered and transparent to clicks, so the mouse works through it;
         # no activation, no taskbar button.
         window = user32.CreateWindowExW(
-            0x8 | 0x80000 | 0x20 | 0x08000000 | 0x80, "nooskeycloneLens", None, 0x80000000,
+            0x8 | 0x80000 | 0x20 | 0x08000000 | 0x80, "noosmouseLens", None, 0x80000000,
             0, 0, 0, 0, None, None, None, None)
         user32.SetLayeredWindowAttributes(window, 0, 255, 2)
         glass = user32.CreateWindowExW(
@@ -841,7 +841,7 @@ class Overlay:
         self.typed = ""  # of a label
         self.only_move = False  # whether picking a label leaves out the click
         self.areas = []  # while splitting in nine: the whole monitor, down to where we are
-        self.spots = []  # remembered, until nooskeyclone quits
+        self.spots = []  # remembered, until noosmouse quits
         self.map = None  # while its key is held: (monitor, where the map is, picture, start)
         self.wanted = None  # the text to find, or None
         self.chosen = 0  # which of the matches Enter clicks
@@ -864,7 +864,7 @@ class Overlay:
             event = self.events.get()
             if event == "hotkey-taken":
                 messagebox.showerror(
-                    "nooskeyclone", "Alt+1 đang được dùng (có thể nooskeyclone đã chạy rồi).")
+                    "noosmouse", "Alt+1 đang được dùng (có thể noosmouse đã chạy rồi).")
                 self.root.destroy()
                 return
             if event == "open":

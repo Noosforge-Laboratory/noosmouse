@@ -1,11 +1,11 @@
-"""Run: python test_nooskeyclone.py"""
+"""Run: python test_noosmouse.py"""
 import ctypes
 import math
 import queue
 from types import SimpleNamespace
 
-import nooskeyclone
-from nooskeyclone import (BACKSPACE, ENTER, ESC, GRID, Keyboard, Lens, Overlay, Picker, carry, find_drawn, find_text,
+import noosmouse
+from noosmouse import (BACKSPACE, ENTER, ESC, GRID, Keyboard, Lens, Overlay, Picker, carry, find_drawn, find_text,
                           is_target, label_targets, map_frame, ninth, on_next_monitor,
                           place_labels, plain, without_wrappers)
 
@@ -150,7 +150,7 @@ for arrow, chosen in ((RIGHT, 1), (DOWN, 0), (LEFT, 1), (UP, 0), (UP, 1)):  # go
     assert Overlay.press_in_find(finding, arrow) and finding.chosen == chosen
 assert Overlay.press_in_find(finding, ENTER) and clicks[-1] == (55, 55)
 
-for factor in nooskeyclone.LENSES.values():
+for factor in noosmouse.LENSES.values():
     lens = SimpleNamespace(factor=factor, SIDE=Lens.SIDE, still=(700, 400))
     left, top, right, bottom = Lens.seen(lens)
     # What it shows fills the glass, which has its middle at the still point.
