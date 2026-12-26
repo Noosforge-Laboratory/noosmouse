@@ -219,7 +219,7 @@ X\tchia màn hình làm 9 rồi thu hẹp dần
 Space\tgiữ để hiện bản đồ thu nhỏ, thả là tới nơi
 S\tsang màn hình kế bên
 V  /  G\tnhớ vị trí này / tới vị trí đã nhớ
-PgUp/Dn\tcuộn lên, xuống
+PgUp\tcuộn lên (PgDn: xuống)
 
 Alt+1\tkính lúp (1 2 3: đổi cỡ, giữ Z: đứng yên, Esc: đóng)
 F12\tthoát hẳn, khi đang bật chế độ chuột"""
