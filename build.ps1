@@ -21,15 +21,18 @@ VSVersionInfo(
       StringStruct('OriginalFilename', 'noosmouse.exe')])]),
     VarFileInfo([VarStruct('Translation', [1033, 1200])])])
 "@ | Set-Content build\version.txt -Encoding ascii
-.venv\Scripts\pyinstaller --noconfirm --clean --log-level ERROR --windowed --name noosmouse `
-    --icon "$PSScriptRoot\noosmouse.ico" --version-file "$PSScriptRoot\build\version.txt" `
+.venv\Scripts\pyinstaller --noconfirm --clean --log-level ERROR --onefile --windowed --name noosmouse `
+    --add-data "$PSScriptRoot\noosmouse.ico;." --icon "$PSScriptRoot\noosmouse.ico" --version-file "$PSScriptRoot\build\version.txt" `
     --specpath build noosmouse.py; Test-Exit
 
 $app = "$env:LOCALAPPDATA\Programs\noosmouse"
-Get-Process noosmouse -ErrorAction SilentlyContinue | Where-Object Path -eq "$app\noosmouse.exe" |
-    ForEach-Object { Stop-Process $_ -Force; $_.WaitForExit() }
+# The exe runs as two processes; when the newer one stops, the older cleans up and ends.
+$running = Get-Process noosmouse -ErrorAction SilentlyContinue |
+    Where-Object Path -eq "$app\noosmouse.exe" | Sort-Object StartTime
+if ($running) { Stop-Process $running[-1] -Force; $running | Wait-Process -Timeout 15 }
 if (Test-Path $app) { Remove-Item -Recurse -Force $app }
-Copy-Item -Recurse dist\noosmouse $app
+New-Item -ItemType Directory $app | Out-Null
+Copy-Item dist\noosmouse.exe $app
 $shell = New-Object -ComObject WScript.Shell
 foreach ($folder in 'Programs', 'Startup') {
     $link = $shell.CreateShortcut("$([Environment]::GetFolderPath($folder))\noosmouse.lnk")

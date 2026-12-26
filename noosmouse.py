@@ -35,6 +35,7 @@ import time
 import tkinter as tk
 import unicodedata
 from ctypes import wintypes as w
+from pathlib import Path
 from tkinter import messagebox
 
 LENSES = {ord("1"): 2, ord("2"): 4, ord("3"): 8}  # magnification; Alt+1 opens the lens
@@ -195,6 +196,35 @@ user32.SetProcessDpiAwarenessContext.argtypes = [w.HANDLE]
 kernel32.GetModuleHandleW.argtypes = [w.LPCWSTR]
 kernel32.GetModuleHandleW.restype = w.HMODULE
 
+WNDPROC = ctypes.WINFUNCTYPE(w.LPARAM, w.HWND, w.UINT, w.WPARAM, w.LPARAM)
+user32.DefWindowProcW.argtypes = [w.HWND, w.UINT, w.WPARAM, w.LPARAM]
+user32.DefWindowProcW.restype = w.LPARAM
+user32.LoadImageW.argtypes = [w.HINSTANCE, w.LPCWSTR, w.UINT, ctypes.c_int, ctypes.c_int, w.UINT]
+user32.LoadImageW.restype = w.HANDLE
+user32.CreatePopupMenu.restype = w.HMENU
+user32.AppendMenuW.argtypes = [w.HMENU, w.UINT, w.WPARAM, w.LPCWSTR]
+user32.TrackPopupMenu.argtypes = [w.HMENU, w.UINT, *[ctypes.c_int] * 3, w.HWND, w.LPVOID]
+user32.DestroyMenu.argtypes = [w.HMENU]
+shell32 = ctypes.WinDLL("shell32")
+
+HELP = """Chạm Ctrl phải để bật hoặc tắt chế độ chuột (vòng đỏ).
+
+Mũi tên\tdi con trỏ (giữ R: nhanh hơn, F: chậm hơn)
+Q  W  E\tchuột trái, giữa, phải (Q Q: click đúp, giữ: kéo)
+A\tgắn nhãn các nút và liên kết, gõ nhãn để click
+D\tgắn nhãn theo hình, khi A tìm thiếu
+T\ttìm chữ trên màn hình, Enter để click
+Tab\tlưới ô, gõ hai chữ của ô để tới đó
+X\tchia màn hình làm 9 rồi thu hẹp dần
+Space\tgiữ để hiện bản đồ thu nhỏ, thả là tới nơi
+S\tsang màn hình kế bên
+V  /  G\tnhớ vị trí này / tới vị trí đã nhớ
+PgUp/Dn\tcuộn lên, xuống
+
+Alt+1\tkính lúp (1 2 3: đổi cỡ, giữ Z: đứng yên, Esc: đóng)
+F12\tthoát hẳn, khi đang bật chế độ chuột"""
+
+ICON = str(Path(__file__).with_name("noosmouse.ico"))
 OPEN_LENS = 1  # hotkey id; the other hotkeys use their key code
 WM_HOTKEY, WM_RELEASE, WM_START = 0x0312, 0x8001, 0x8002
 
@@ -218,6 +248,7 @@ class Keyboard(threading.Thread):
         if not user32.RegisterHotKey(None, OPEN_LENS, alt_norepeat, ord("1")):
             self.events.put("hotkey-taken")
             return
+        self.events.put("ready")
         message = w.MSG()
         while user32.GetMessageW(ctypes.byref(message), None, 0, 0) > 0:
             if message.message == WM_HOTKEY and message.wParam == OPEN_LENS:
@@ -757,6 +788,66 @@ class WindowClass(ctypes.Structure):
                 ("name", w.LPCWSTR)]
 
 
+class NotifyIcon(ctypes.Structure):
+    _fields_ = [("size", w.DWORD), ("window", w.HWND), ("id", w.UINT), ("flags", w.UINT),
+                ("message", w.UINT), ("icon", w.HANDLE), ("tip", w.WCHAR * 128),
+                ("state", w.DWORD), ("state_mask", w.DWORD), ("info", w.WCHAR * 256),
+                ("version", w.UINT), ("title", w.WCHAR * 64), ("info_flags", w.DWORD),
+                ("guid", ctypes.c_byte * 16), ("info_icon", w.HANDLE)]
+
+
+class Tray(threading.Thread):
+    """The icon by the clock, and its menu."""
+    CLICKED = 0x8003
+    MENU = {1: ("help", "Hướng dẫn"), 2: ("quit", "Thoát noosmouse")}
+
+    def __init__(self, events):
+        super().__init__(daemon=True)
+        self.events = events
+        self.icon = None
+        self.callback = WNDPROC(self.on_message)  # keep a reference: Windows calls it
+
+    def run(self):
+        # Explorer sends this when it restarts, having lost every icon.
+        self.taskbar_created = user32.RegisterWindowMessageW("TaskbarCreated")
+        window_class = WindowClass(
+            procedure=ctypes.cast(self.callback, w.LPVOID).value, name="noosmouseTray")
+        user32.RegisterClassW(ctypes.byref(window_class))
+        window = user32.CreateWindowExW(
+            0, "noosmouseTray", None, 0, 0, 0, 0, 0, None, None, None, None)
+        side = user32.GetSystemMetrics(49)
+        picture = user32.LoadImageW(
+            None, ICON, 1, side, side, 0x10)
+        self.icon = NotifyIcon(
+            size=ctypes.sizeof(NotifyIcon), window=window, id=1, flags=0x1 | 0x2 | 0x4 | 0x10,
+            message=self.CLICKED, icon=picture, tip="noosmouse: chạm Ctrl phải để bật",
+            title="noosmouse đang chạy", info_flags=0x10,  # no sound
+            info="Chạm Ctrl phải để bật chế độ chuột. Bấm icon cạnh đồng hồ để xem hướng dẫn.")
+        shell32.Shell_NotifyIconW(0, ctypes.byref(self.icon))
+        self.icon.flags &= ~0x10  # announce it only once
+        message = w.MSG()
+        while user32.GetMessageW(ctypes.byref(message), None, 0, 0) > 0:
+            user32.DispatchMessageW(ctypes.byref(message))
+
+    def on_message(self, window, message, wide, long):
+        if message == self.taskbar_created and self.icon:
+            shell32.Shell_NotifyIconW(0, ctypes.byref(self.icon))
+        elif message == self.CLICKED and long in (0x0202, 0x0205):  # either button let go
+            menu = user32.CreatePopupMenu()
+            for number, (_, text) in self.MENU.items():
+                user32.AppendMenuW(menu, 0, number, text)
+            user32.SetForegroundWindow(window)  # else a click elsewhere does not close it
+            chosen = user32.TrackPopupMenu(menu, 0x0100, *pointer(), 0, window, None)
+            user32.DestroyMenu(menu)
+            if chosen:
+                self.events.put(self.MENU[chosen][0])
+        return user32.DefWindowProcW(window, message, wide, long)
+
+    def remove(self):
+        if self.icon:
+            shell32.Shell_NotifyIconW(2, ctypes.byref(self.icon))
+
+
 class Lens:
     """A square around the pointer that magnifies what is under it, live.
 
@@ -849,11 +940,13 @@ class Overlay:
         self.buttons = set()  # keys of the mouse buttons now held down
         self.root = tk.Tk()
         self.root.withdraw()
+        self.root.iconbitmap(default=ICON)
         self.root.overrideredirect(True)
         self.root.attributes("-topmost", True, "-transparentcolor", self.CLEAR)
         self.canvas = tk.Canvas(self.root, highlightthickness=0)
         self.canvas.pack(fill="both", expand=True)
         self.lens = Lens()
+        self.tray = Tray(self.events)
         self.keyboard = Keyboard(self.events)
         self.keyboard.start()
         self.root.after(10, self.poll)
@@ -865,9 +958,16 @@ class Overlay:
             if event == "hotkey-taken":
                 messagebox.showerror(
                     "noosmouse", "Alt+1 đang được dùng (có thể noosmouse đã chạy rồi).")
-                self.root.destroy()
+                self.quit()
                 return
-            if event == "open":
+            if event == "quit":
+                self.quit()
+                return
+            if event == "ready":
+                self.tray.start()
+            elif event == "help":
+                messagebox.showinfo("noosmouse", HELP)
+            elif event == "open":
                 self.open()
             elif event == "close":
                 if self.picker:
@@ -1210,7 +1310,11 @@ class Overlay:
                 move_pointer(*self.picker.center())
             self.draw()
             return
+        self.quit()
+
+    def quit(self):
         self.close()
+        self.tray.remove()
         self.lens.show(None)
         if self.lens.thread:
             self.lens.thread.join(1)  # it shows the system pointer again as it ends
