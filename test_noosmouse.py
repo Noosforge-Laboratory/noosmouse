@@ -7,7 +7,7 @@ from types import SimpleNamespace
 import noosmouse
 from noosmouse import (BACKSPACE, ENTER, ESC, GRID, Keyboard, Lens, Overlay, Picker, busy_in, carry, find_drawn, find_text,
                           is_target, label_targets, map_frame, nearest_word, ninth, on_next_monitor,
-                          place_labels, plain, step, without_wrappers, words_between)
+                          place_labels, plain, split_columns, step, without_wrappers, words_between)
 
 # A monitor to the left of the main one has negative coordinates.
 p = Picker((-2600, 0, 2600, 1300))
@@ -19,6 +19,10 @@ assert p.center() == (-2450, 125)
 for key in (0x20, ord("F"), ord("H")):  # unassigned
     assert p.press(key) is None and p.center() == (-2450, 125)
 
+p.press(BACKSPACE)
+assert p.center() == (-2450, 125)  # only Tab brings the grid back
+p.cells = []
+p.press(ord("B"))
 p.press(BACKSPACE)
 assert p.column is None and not p.cells
 
@@ -148,7 +152,7 @@ assert [keyboard.events.get() for _ in range(keyboard.events.qsize())][-2:] == [
 
 clicks = []
 finding = SimpleNamespace(wanted="", chosen=0, draw=lambda: None, matches=[(0, 0, 10, 10), (50, 50, 60, 60)],
-                          match=lambda: None, click_at=lambda x, y: clicks.append((x, y)))
+                          choosing=False, match=lambda: None, click_at=lambda x, y: clicks.append((x, y)))
 for key in b"T1":  # digits are part of the text
     assert Overlay.press_in_find(finding, key)
 assert finding.wanted == "T1" and not clicks
@@ -168,6 +172,7 @@ for factor in noosmouse.LENSES.values():
 page = [[("s1", 0, 0, 40, 10)], [("a", 100, 0, 140, 10), ("b", 150, 0, 190, 10)],
         [("s2", 0, 20, 40, 30)], [("c", 100, 20, 140, 30), ("d", 150, 20, 190, 30)],
         [("e", 100, 40, 140, 50)]]
+assert split_columns([page[0] + page[1], [], page[4]]) == [page[0], page[1], page[4]]
 assert nearest_word(page, 152, 14) == (1, 1) and nearest_word([], 0, 0) is None
 for at, way, to in (((1, 0), "on", (1, 1)), ((1, 1), "on", (3, 0)), ((3, 0), "back", (1, 1)),
                     ((1, 1), "down", (3, 1)), ((3, 1), "down", (4, 0)), ((3, 1), "up", (1, 1)),
@@ -179,7 +184,34 @@ for one, other, chosen in (((1, 1), (4, 0), "bcde"), ((4, 0), (1, 1), "bcde"),  
                            ((1, 1), (1, 0), "ab"), ((3, 0), (3, 0), "c")):
     assert "".join(names[box] for box in words_between(page, one, other)) == chosen
 
+finding.choosing, finding.lines, finding.wanted = True, page, "C"
+finding.matches, finding.chosen = [(100, 20, 190, 30)], 0
+assert Overlay.press_in_find(finding, ENTER) and finding.at == (3, 0)  # goes there, no click
+assert clicks[-1] == (55, 55)
+
+using = SimpleNamespace(picker=p, map=None, areas=[], choosing=False, labels=None, wanted=None,
+                        lens=SimpleNamespace(still=None))
+p.start_at(-5, 5)
+assert not Overlay.in_use(using) and not Overlay.in_use(SimpleNamespace(picker=None))
+for name, value in (("labels", {}), ("wanted", ""), ("choosing", True), ("areas", [area]), ("map", ())):
+    before = getattr(using, name)
+    setattr(using, name, value or (1,) if name == "map" else value)
+    assert Overlay.in_use(using), name  # also while still looking or before anything is typed
+    setattr(using, name, before)
+p.cells = []
+assert Overlay.in_use(using)  # the grid
+
+while not keyboard.events.empty():
+    keyboard.events.get()
+keyboard.in_use = lambda: True
+assert not swallowed(ESC)  # the hotkey of the lens gets it too
+assert keyboard.events.get() == ESC
 keyboard.lens_on = False
+assert swallowed(ESC) and keyboard.events.get() == ESC
+keyboard.in_use = lambda: False
+assert swallowed(ESC) and swallowed(ESC, 0x0101)  # still held: not for the app
+assert not swallowed(ESC)
+assert keyboard.events.get() == ("repeat", ESC)
 assert swallowed(ord("J")) and swallowed(ord("J"))  # held down
 assert [keyboard.events.get() for _ in range(2)] == [ord("J"), ("repeat", ord("J"))]
 print("ok")

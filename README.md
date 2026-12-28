@@ -30,7 +30,8 @@ To start it with Windows: press `Win+R`, enter `shell:startup`, and put a shortc
 | `S` | Go to the next monitor |
 | `V` / `G` | Remember this spot / go to a remembered spot |
 | `PageUp` `PageDown` `Home` `End` | Scroll up, down, left, right |
-| `Alt+1` | Open the magnifier. `1` `2` `3` change its power, hold `Z` to keep it still, `Esc` closes it |
+| `Alt+1` | Open the magnifier. `1` `2` `3` change its power, hold `Z` to keep it still |
+| `Esc` | End whatever is on: labels, grid, finding or choosing text, map, magnifier. With nothing on, it goes to the app as usual |
 | `F12` | Quit, while mouse mode is on |
 
 While choosing text with `C`:
@@ -39,9 +40,12 @@ While choosing text with `C`:
 |---|---|
 | `H` `J` `K` `L`, `W` `B`, arrows | Move by word and line |
 | `0` / `4` | Start / end of the line |
+| `T` | Go to the text you type; arrows for another match, `Enter` to stay there |
 | `V` | Mark where the selection begins |
 | `Y` or `Enter` | Select and copy (just the one word without `V`) |
-| `Backspace` | Leave without copying |
+| `Esc` | Leave without copying |
+
+The text comes from the app itself, exactly as written. For apps that do not offer it, noosmouse drags over the text with the mouse instead.
 
 The app needs `Alt+1`. If another app is using it, noosmouse says so and does not start.
 

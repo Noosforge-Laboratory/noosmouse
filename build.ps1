@@ -1,7 +1,7 @@
 # Test, build noosmouse.exe, install it for this user and start it.
 # Run: powershell -ExecutionPolicy Bypass -File build.ps1
 $ErrorActionPreference = 'Stop'
-$version = '1.1.0'
+$version = '1.2.0'
 Set-Location $PSScriptRoot
 function Test-Exit { if ($LASTEXITCODE) { throw "failed with exit code $LASTEXITCODE" } }
 

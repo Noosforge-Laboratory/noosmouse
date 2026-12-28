@@ -11,8 +11,8 @@ T       find text on this monitor: type how it starts, without accents or spaces
         Enter to click the marked match; the arrows mark the next or previous one, and
         Backspace takes back a letter
 C       choose text in the window under the pointer, word by word, as in Vim: H J K L, W B,
-        0 4 (line start, end) or the arrows move, V marks where to begin, Y or Enter selects
-        and copies it, Backspace ends it; without V it is just the one word
+        0 4 (line start, end) or the arrows move, T goes to the text you type, V marks where
+        to begin, Y or Enter selects and copies; without V it is just the one word
 X       split the monitor in nine, then narrow it down with Q W E, A S D, Z X C; Enter
         clicks, Backspace goes back, any other key ends it
 V / G   remember this spot or forget it / label the remembered spots, to jump to one
@@ -27,8 +27,10 @@ Alt+1   magnify a square around the pointer, and turn mouse mode on. While it is
         off (mouse mode stays). Hold Z to keep it still and move the pointer over what it
         shows: Q W E work there, and letting go puts the pointer at that place
 PageUp PageDown Home End scroll up, down, left, right (hold to repeat)
-Backspace go back | F12 quit noosmouse
-Esc, Caps Lock, left Shift, shortcuts with Ctrl, Alt or Win, F1-F11, PrtSc and media keys work as usual.
+Esc     end whatever is on: labels, grid, finding or choosing text, map, lens. With
+        nothing on it goes to the app, as usual
+F12     quit noosmouse
+Caps Lock, left Shift, shortcuts with Ctrl, Alt or Win, F1-F11, PrtSc and media keys work as usual.
 """
 import ctypes
 import math
@@ -37,6 +39,7 @@ import threading
 import time
 import tkinter as tk
 import unicodedata
+from contextlib import contextmanager
 from ctypes import wintypes as w
 from pathlib import Path
 from tkinter import messagebox
@@ -73,7 +76,8 @@ PACES = {ord("R"): 3, ord("F"): .25}  # key held with the arrows: speed factor
 SCROLLS = {0x21: (0x0800, 120), 0x22: (0x0800, -120),
            0x24: (0x1000, -120), 0x23: (0x1000, 120)}
 # Right Shift is easy to hit by mistake next to the arrows, so it does nothing.
-# Esc, Caps Lock, left Shift, Ctrl, Alt, Win, media keys, PrtSc and F1-F11 are never swallowed.
+# Esc is only swallowed when there is something of ours for it to end.
+# Caps Lock, left Shift, Ctrl, Alt, Win, media keys, PrtSc and F1-F11 are never swallowed.
 PASS = {ESC, UNUSED_KEY, 0x14, 0x10, 0xA0, 0x11, 0x12, 0x5B, 0x5C, *range(0xA2, 0xB8), 0x2C, *range(0x70, 0x7B)}
 # After Q on text, a second Q this soon is a double click and not typing.
 DOUBLE_SECONDS = .35
@@ -124,10 +128,7 @@ class Picker:
         if vk == F12:
             return "quit"
         if vk == BACKSPACE:
-            if self.cells:
-                self.cells.pop()
-            if not self.cells:
-                self.column = None
+            self.column = None  # take back the first letter
             return None
         if self.cells:
             return None
@@ -215,6 +216,12 @@ user32.AppendMenuW.argtypes = [w.HMENU, w.UINT, w.WPARAM, w.LPCWSTR]
 user32.TrackPopupMenu.argtypes = [w.HMENU, w.UINT, *[ctypes.c_int] * 3, w.HWND, w.LPVOID]
 user32.DestroyMenu.argtypes = [w.HMENU]
 shell32 = ctypes.WinDLL("shell32")
+oleaut32 = ctypes.WinDLL("oleaut32")
+oleaut32.SafeArrayGetUBound.argtypes = [w.LPVOID, w.UINT, w.LPVOID]
+oleaut32.SafeArrayAccessData.argtypes = [w.LPVOID, w.LPVOID]
+oleaut32.SafeArrayUnaccessData.argtypes = [w.LPVOID]
+oleaut32.SafeArrayDestroy.argtypes = [w.LPVOID]
+oleaut32.SysFreeString.argtypes = [w.LPVOID]
 
 HELP = """Chạm Ctrl phải để bật hoặc tắt chế độ chuột (vòng đỏ).
 
@@ -224,14 +231,15 @@ A\tgắn nhãn các nút và liên kết, gõ nhãn để click
 D\tgắn nhãn theo hình, khi A tìm thiếu
 T\ttìm chữ trên màn hình, Enter để click
 Tab\tlưới ô, gõ hai chữ của ô để tới đó
-C\tchọn chữ kiểu Vim (H J K L: di, V: mốc đầu, Y: copy)
+C\tchọn chữ kiểu Vim (H J K L: di, T: tìm, V: mốc đầu, Y: copy)
 X\tchia màn hình làm 9 rồi thu hẹp dần
 Space\tgiữ để hiện bản đồ thu nhỏ, thả là tới nơi
 S\tsang màn hình kế bên
 V  /  G\tnhớ vị trí này / tới vị trí đã nhớ
 PgUp\tcuộn lên (PgDn: xuống)
 
-Alt+1\tkính lúp (1 2 3: đổi cỡ, giữ Z: đứng yên, Esc: đóng)
+Alt+1\tkính lúp (1 2 3: đổi cỡ, giữ Z: đứng yên)
+Esc\tđóng chức năng đang mở (nhãn, lưới, tìm, chọn chữ, kính lúp...)
 F12\tthoát hẳn, khi đang bật chế độ chuột"""
 
 ICON = str(Path(__file__).with_name("noosmouse.ico"))
@@ -248,6 +256,7 @@ class Keyboard(threading.Thread):
         self.hook = None
         self.held = set()
         self.lens_on = False
+        self.in_use = lambda: False  # whether Esc has something to end
         self.passing = False  # typing has started, so swallow nothing more
         self.text_until = None  # after Q on text: when the wait for a second Q ends
         self.callback = HOOKPROC(self.on_key)  # keep a reference: Windows calls it
@@ -313,7 +322,10 @@ class Keyboard(threading.Thread):
                 if vk in self.held:  # the app never saw it go down; some cancel the click
                     self.held.discard(vk)
                     return 1
-            elif not self.passing and vk not in PASS and not (
+            elif vk == ESC and self.lens_on and self.in_use():
+                self.events.put(ESC)  # and on to the hotkey, which ends the lens
+            elif not self.passing and (vk not in PASS or vk == ESC and (
+                    vk in self.held or self.in_use())) and not (
                     self.lens_on and vk in LENSES) and (
                     vk in self.held or not self.is_shortcut(vk)):
                 if self.text_until:
@@ -387,9 +399,16 @@ def is_target(kind, able, focusable, framework):
     return kind in CONTROLS or able and (kind in ITEMS or framework != "Qt")
 
 
-def find_targets(window):
-    """What can be clicked in a window: [(left, top, right, bottom, is a control)]."""
-    ole32, oleaut32 = ctypes.OleDLL("ole32"), ctypes.WinDLL("oleaut32")
+def guid(text):
+    found = ctypes.create_string_buffer(16)
+    ctypes.OleDLL("ole32").CLSIDFromString("{" + text + "}", found)
+    return found
+
+
+@contextmanager
+def ui_automation():
+    """Gives UI Automation, and a com_get for objects, which are released at the end."""
+    ole32 = ctypes.OleDLL("ole32")
     ole32.CoInitializeEx(None, 0)
     objects = []  # to release
 
@@ -398,12 +417,21 @@ def find_targets(window):
         return objects[-1]
 
     try:
-        class_id, interface_id = (ctypes.create_string_buffer(16) for _ in range(2))
-        ole32.CLSIDFromString("{ff48dba4-60ef-4201-aa87-54103eef594e}", class_id)
-        ole32.CLSIDFromString("{30cbe57d-d9d0-452a-ab13-7ac5ac4825ee}", interface_id)
         automation = ctypes.c_void_p()
-        ole32.CoCreateInstance(class_id, None, 1, interface_id, ctypes.byref(automation))
+        ole32.CoCreateInstance(guid("ff48dba4-60ef-4201-aa87-54103eef594e"), None, 1,
+                               guid("30cbe57d-d9d0-452a-ab13-7ac5ac4825ee"), ctypes.byref(automation))
         objects.append(automation)
+        yield automation, get
+    finally:
+        for thing in reversed(objects):
+            if thing:
+                com(thing, 2)
+        ole32.CoUninitialize()
+
+
+def find_targets(window):
+    """What can be clicked in a window: [(left, top, right, bottom, is a control)]."""
+    with ui_automation() as (automation, get):
         cache = get(automation, 20)  # CreateCacheRequest
         # With the rectangle and control type, fetched all at once.
         for wanted in (30001, 30003, ENABLED, FOCUSABLE, FRAMEWORK, *ABILITIES):
@@ -439,10 +467,74 @@ def find_targets(window):
             finally:
                 com(element, 2)  # Release
         return targets
+
+
+def boxes_of(text_range):
+    """Where a text range of UI Automation shows: [(left, top, width, height)]."""
+    array, last, data = com_get(text_range, 10), w.LONG(-1), ctypes.c_void_p()
+    if not array:
+        return []
+    try:
+        oleaut32.SafeArrayGetUBound(array, 1, ctypes.byref(last))
+        if last.value < 3:
+            return []
+        oleaut32.SafeArrayAccessData(array, ctypes.byref(data))
+        numbers = (ctypes.c_double * (last.value + 1)).from_address(data.value)[:]
+        oleaut32.SafeArrayUnaccessData(array)
+        return list(zip(*[iter(numbers)] * 4))
     finally:
-        for thing in reversed(objects):
-            com(thing, 2)
-        ole32.CoUninitialize()
+        oleaut32.SafeArrayDestroy(array)
+
+
+def select_text(start, end):
+    """Select and return the text between two points, or None: see select_text_in."""
+    window = user32.WindowFromPoint(w.POINT(*start))
+    # Edge at times lays a window of its own over the page, so then ask the one that owns it.
+    for root in dict.fromkeys(user32.GetAncestor(window, kind) for kind in (2, 3)):
+        text = select_text_in(root, start, end)
+        if text:
+            return text
+    return None
+
+
+def select_text_in(window, start, end):
+    """Select from the word at one point to the word at another; return the text, or None.
+
+    The app gives it as it is, accents and all, and no mouse is needed. Not every app can.
+    """
+    with ui_automation() as (automation, get):
+        cache = get(automation, 20)
+        com(cache, 3, ctypes.c_int(30001))  # rectangle
+        has_text = get(automation, 23, ctypes.c_int(30040), Variant(type=11, value=0xFFFF))
+        found = get(get(automation, 6, w.HWND(window)), 8, ctypes.c_int(7), has_text, cache)
+        around = []
+        for i in range(com_get(found, 3, kind=ctypes.c_int).value):
+            element = get(found, 4, ctypes.c_int(i))
+            box = com_get(element, 75, kind=w.RECT)
+            if all(box.left <= x < box.right and box.top <= y < box.bottom for x, y in (start, end)):
+                around.append(((box.right - box.left) * (box.bottom - box.top), i, element))
+        text_pattern = guid("32eba289-3583-42c9-9c59-3b6d9a1e9b6a")
+        for _, _, element in sorted(around, key=lambda found: found[:2]):  # the innermost first
+            try:
+                pattern = get(element, 14, ctypes.c_int(10014), text_pattern)
+                first, last = (get(pattern, 3, w.POINT(*point)) for point in (start, end))
+                for part, (x, y) in ((first, start), (last, end)):
+                    com(part, 6, ctypes.c_int(2))  # the whole word
+                    if not any(left - 2 <= x <= left + width + 2 and top - 2 <= y <= top + height + 2
+                               for left, top, width, height in boxes_of(part)):
+                        raise OSError("the app took it for another place")
+                com(first, 15, ctypes.c_int(1), last, ctypes.c_int(1))  # up to the end of the last
+                string = com_get(first, 12, ctypes.c_int(-1))
+                text = ctypes.wstring_at(string.value) if string else ""
+                oleaut32.SysFreeString(string)
+                # Without what stands for pictures, and the blanks a terminal fills lines with.
+                text = "\n".join(line.rstrip() for line in text.replace("\ufffc", "").splitlines())
+                if text.strip():
+                    com(first, 16)  # Select
+                    return text.strip()
+            except (OSError, ValueError):
+                pass  # try the one around it
+    return None
 
 
 def without_wrappers(targets):
@@ -562,11 +654,6 @@ def read_words(area):
         objects.append(com_get(*args))
         return objects[-1]
 
-    def guid(text):
-        found = ctypes.create_string_buffer(16)
-        ctypes.OleDLL("ole32").CLSIDFromString("{" + text + "}", found)
-        return found
-
     def factory(name, interface):
         string, made = ctypes.c_void_p(), ctypes.c_void_p()
         combase.WindowsCreateString(name, len(name), ctypes.byref(string))
@@ -665,6 +752,17 @@ def find_text(lines, wanted):
             if best[1]:
                 found.setdefault(best[0], []).append(best[1])
     return found[min(found)] if found else []
+
+
+def split_columns(lines):
+    """Part lines at wide gaps, as text in columns side by side is often read as one line."""
+    parts = []
+    for line in lines:
+        for i, word in enumerate(line):
+            if i == 0 or word[1] - line[i - 1][3] > 1.5 * (word[4] - word[2]):
+                parts.append([])
+            parts[-1].append(word)
+    return parts
 
 
 def line_beside(lines, at, down):
@@ -835,7 +933,7 @@ def move_pointer(x, y):
                        int((y - top + .5) * 65536 / height), 0, 0)
 
 
-def select_and_copy(start, end):
+def drag_and_copy(start, end):
     """Drag over the text between two points, and have the app copy it."""
     # shortcut: text that starts in a link or button cannot be dragged over, in most apps.
     left_down, left_up = BUTTONS[ord("Q")]
@@ -1086,6 +1184,7 @@ class Overlay:
         self.chosen = 0  # which of the matches Enter clicks
         self.lines, self.matches = None, []  # what the screen says; empty while reading
         self.choosing = False  # whether text is being chosen, among self.lines
+        self.notice = None  # what to say for a moment
         self.at = self.mark = None  # the word (line, word) it is at, and the one it began at
         self.buttons = set()  # keys of the mouse buttons now held down
         self.root = tk.Tk()
@@ -1098,6 +1197,7 @@ class Overlay:
         self.lens = Lens()
         self.tray = Tray(self.events)
         self.keyboard = Keyboard(self.events)
+        self.keyboard.in_use = self.in_use
         self.keyboard.start()
         self.root.after(10, self.poll)
 
@@ -1130,13 +1230,16 @@ class Overlay:
                     self.draw()
             elif isinstance(event, tuple) and event[0] == "words":
                 if self.lines is event[1] and (self.wanted is not None or self.choosing):
-                    self.lines = [line for line in event[2] if line]
+                    self.lines = event[2]
                     if self.choosing:
+                        self.lines = split_columns(self.lines)
                         self.at = nearest_word(self.lines, *pointer())
                         self.choosing = self.at is not None
                         self.draw()
                     else:
                         self.match()
+            elif isinstance(event, tuple) and event[0] == "text":
+                self.copy(*event[1:])
             elif isinstance(event, tuple) and event[0] == "repeat":
                 if self.choosing and event[1] in STEPS:
                     self.press(event[1])
@@ -1309,7 +1412,11 @@ class Overlay:
             if self.matches:
                 left, top, right, bottom = self.matches[self.chosen]
                 self.wanted = None
-                self.click_at((left + right) // 2, (top + bottom) // 2)
+                if self.choosing:
+                    self.at = nearest_word(self.lines, left, (top + bottom) // 2)
+                    self.draw()
+                else:
+                    self.click_at((left + right) // 2, (top + bottom) // 2)
                 return True
         elif vk != 0x20:  # Space changes nothing, as spaces do not count
             self.wanted = None
@@ -1329,17 +1436,52 @@ class Overlay:
             if self.at:
                 boxes = words_between(self.lines, self.mark or self.at, self.at)
                 self.choosing = False
-                self.draw()
-                self.root.update_idletasks()
                 (left, top, _, bottom), (_, high, right, low) = boxes[0], boxes[-1]
-                select_and_copy((left, (top + bottom) // 2), (right, (high + low) // 2))
-                self.picker.start_at(*pointer())
+                threading.Thread(target=self.take_text, daemon=True, args=(
+                    (left + 1, (top + bottom) // 2), (right - 1, (high + low) // 2))).start()
+        elif vk == FIND:
+            if self.at:
+                self.wanted, self.matches = "", []
         else:
             self.choosing = False
             self.draw()
             return vk in (BACKSPACE, CHOOSE)
         self.draw()
         return True
+
+    def take_text(self, start, end):
+        """Runs on its own thread, as a slow app can take a while to answer."""
+        for wait in (0, .1, .2):  # browsers now and then mistake the place
+            time.sleep(wait)
+            try:
+                with looking:
+                    text = select_text(start, end)
+            except OSError:
+                text = None
+            if text:
+                break
+        self.events.put(("text", text, start, end))
+
+    def copy(self, text, start, end):
+        if text:
+            self.root.clipboard_clear()
+            self.root.clipboard_append(text)
+            self.say(f"Đã copy {len(text.split())} từ")
+        elif self.picker:
+            self.draw()
+            self.root.update_idletasks()
+            before = user32.GetClipboardSequenceNumber()
+            drag_and_copy(start, end)
+            self.picker.start_at(*pointer())
+            self.root.after(200, lambda: self.say(
+                "Đã copy" if user32.GetClipboardSequenceNumber() != before else "Không copy được"))
+
+    def say(self, text):
+        self.notice = text
+        if self.picker:
+            self.draw()
+        if text:
+            self.root.after(1200, lambda: self.notice is text and self.say(None))
 
     def press_in_areas(self, vk):
         """Return whether the key was meant for splitting the monitor in nine."""
@@ -1420,6 +1562,24 @@ class Overlay:
             self.press(ord("Q"))
             self.events.put(("up", ord("Q")))
 
+    def in_use(self):
+        """Whether something is on that Esc ends. The keyboard thread asks this."""
+        picker = self.picker
+        return bool(picker and (not picker.cells or self.map or self.lens.still or self.areas or
+                                self.choosing or self.labels is not None or self.wanted is not None))
+
+    def end_all(self):
+        self.labels, self.typed = None, ""
+        self.areas, self.wanted, self.map, self.choosing = [], None, None, False
+        self.lens.still = None
+
+    def cancel(self):
+        if self.map:
+            move_pointer(*self.map[3])  # back to where it was
+        self.end_all()
+        self.picker.start_at(*pointer())
+        self.draw()
+
     def press_command(self, vk):
         """Start what this key stands for; return whether it does."""
         area = monitor_at(*pointer())
@@ -1463,6 +1623,9 @@ class Overlay:
         return True
 
     def press(self, vk):
+        if vk == ESC:
+            self.cancel()
+            return
         if (self.map or self.lens.still) and vk != F12:
             if vk not in BUTTONS:
                 return
@@ -1519,9 +1682,7 @@ class Overlay:
 
     def close(self):
         self.picker = None
-        self.labels, self.typed = None, ""
-        self.areas, self.wanted, self.map, self.choosing = [], None, None, False
-        self.lens.still = None
+        self.end_all()
         self.lens.below = -1
         self.release_buttons(set(BUTTONS))  # never leave one stuck down
         self.keyboard.release()
@@ -1555,6 +1716,8 @@ class Overlay:
                 self.draw_matches(left, top)
             if self.choosing:
                 self.draw_chosen(left, top)
+            if self.notice:
+                self.tag_on_top(self.notice, left, top)
             for x, y in self.spots:
                 canvas.create_oval(x - left - 4, y - top - 4, x - left + 4, y - top + 4,
                                    outline=LABEL_COLORS[2], fill=LABEL_COLORS[0])
@@ -1609,9 +1772,13 @@ class Overlay:
             _, a, b, c, d = self.lines[self.at[0]][self.at[1]]
             self.canvas.create_rectangle(a - left - 2, b - top - 2, c - left + 2, d - top + 2,
                                          outline="#ff3b30", width=3)
+        if self.wanted is None:  # else what is being typed shows there
+            self.tag_on_top("T: tìm   V: mốc đầu   Y: copy   Esc: thôi" if self.at else "Đang đọc chữ...",
+                            left, top)
+
+    def tag_on_top(self, text, left, top):
         x, y, right, _ = monitor_at(*pointer())
-        self.tag((x + right) // 2 - left - 120, y - top + 8,
-                 "V: mốc đầu   Y: copy" if self.at else "Đang đọc chữ...")
+        self.tag((x + right) // 2 - left - 5 * len(text), y - top + 8, text)
 
     def tag(self, x, y, text):
         drawn = self.canvas.create_text(x + 3, y, text=text, anchor="nw", fill=LABEL_COLORS[1],
