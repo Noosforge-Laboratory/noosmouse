@@ -10,6 +10,9 @@ D       label whatever is drawn on this monitor, for apps where A finds too litt
 T       find text on this monitor: type how it starts, without accents or spaces, then
         Enter to click the marked match; the arrows mark the next or previous one, and
         Backspace takes back a letter
+C       choose text in the window under the pointer, word by word, as in Vim: H J K L, W B,
+        0 4 (line start, end) or the arrows move, V marks where to begin, Y or Enter selects
+        and copies it, Backspace ends it; without V it is just the one word
 X       split the monitor in nine, then narrow it down with Q W E, A S D, Z X C; Enter
         clicks, Backspace goes back, any other key ends it
 V / G   remember this spot or forget it / label the remembered spots, to jump to one
@@ -44,14 +47,20 @@ LETTERS = "ABCDEFGHIJKLMNOPQRSTUVWXYZ"
 BACKSPACE, ESC, F12, GRID = 0x08, 0x1B, 0x7B, 0x09  # GRID is Tab
 NEXT_MONITOR = ord("S")
 SHOW_LABELS = ord("A")
-SHOW_DRAWN, FIND, THIRDS, REMEMBER, SHOW_SPOTS = map(ord, "DTXVG")
+SHOW_DRAWN, FIND, THIRDS, REMEMBER, SHOW_SPOTS, CHOOSE = map(ord, "DTXVGC")
 ENTER = 0x0D
 MAP, MAP_SCALE = 0x20, 4  # Space; the map is this many times smaller than the monitor
 MAP_PACE = 2  # speed factor of the arrows on the map
 HOLD_LENS = ord("Z")
 ARROW = (0, 0), (0, 17), (4, 13), (7, 19), (9, 18), (7, 12), (12, 12)  # shape of a pointer
+MARK, COPY = ord("V"), ord("Y")  # while choosing text
+STEPS = {ord("H"): "back", ord("B"): "back", 0x25: "back", ord("L"): "on", ord("W"): "on", 0x27: "on",
+         ord("K"): "up", 0x26: "up", ord("J"): "down", 0x28: "down",
+         ord("0"): "start", 0x24: "start", ord("4"): "end", 0x23: "end"}  # 4 is $ without Shift
 NINTHS = "QWEASDZXC"  # laid out as on the keyboard
 LABEL_LETTERS = "FJDKSLAGHRUEIWOQPTYVMCNBXZ"  # easiest to reach first
+# Background, text, border: stands out on light and dark apps alike, few of which use it.
+LABEL_COLORS = "#d1006c", "white", "white"
 UNUSED_KEY = 0xE8  # Windows assigns no meaning to it
 # Mouse button held for as long as its key is: (down event, up event).
 BUTTONS = {ord("Q"): (0x0002, 0x0004), ord("W"): (0x0020, 0x0040),
@@ -215,6 +224,7 @@ A\tgắn nhãn các nút và liên kết, gõ nhãn để click
 D\tgắn nhãn theo hình, khi A tìm thiếu
 T\ttìm chữ trên màn hình, Enter để click
 Tab\tlưới ô, gõ hai chữ của ô để tới đó
+C\tchọn chữ kiểu Vim (H J K L: di, V: mốc đầu, Y: copy)
 X\tchia màn hình làm 9 rồi thu hẹp dần
 Space\tgiữ để hiện bản đồ thu nhỏ, thả là tới nơi
 S\tsang màn hình kế bên
@@ -318,6 +328,8 @@ class Keyboard(threading.Thread):
                     self.events.put(vk)
                     if vk == F12:  # never leave the keyboard captured if the UI fails
                         self.release()
+                else:
+                    self.events.put(("repeat", vk))
                 return 1
         return user32.CallNextHookEx(None, code, message, data)
 
@@ -655,6 +667,66 @@ def find_text(lines, wanted):
     return found[min(found)] if found else []
 
 
+def line_beside(lines, at, down):
+    """The number of the line below or above this word (line, word) in its column, or None."""
+    _, left, top, right, bottom = lines[at[0]][at[1]]
+    line = lines[at[0]]
+
+    def gap(i):
+        other = lines[i]
+        below = (other[0][2] + other[0][4] - line[0][2] - line[0][4]) / 2
+        aside = max(other[0][1] - right, left - other[-1][3], 0)
+        return (below if down else -below), aside
+
+    near = [i for i, other in enumerate(lines)
+            if gap(i)[0] > (bottom - top) / 2 and other[0][1] < line[-1][3] and line[0][1] < other[-1][3]]
+    return min(near, key=lambda i: sum(gap(i)), default=None)
+
+
+def step(lines, at, way):
+    """The word (line, word) to go to from this one."""
+    i, j = at
+    last = len(lines[i]) - 1
+    if way in ("start", "end"):
+        return i, 0 if way == "start" else last
+    if way == "back" and j or way == "on" and j < last:
+        return i, j + (1 if way == "on" else -1)
+    other = line_beside(lines, at, way in ("on", "down"))
+    if other is None:
+        return at
+    words = lines[other]
+    if way in ("back", "on"):
+        return other, 0 if way == "on" else len(words) - 1
+    middle = lines[i][j][1] + lines[i][j][3]
+    return other, min(range(len(words)), key=lambda k: abs(words[k][1] + words[k][3] - middle))
+
+
+def nearest_word(lines, x, y):
+    """The word (line, word) closest to this point, or None."""
+    def distance(at):
+        _, left, top, right, bottom = lines[at[0]][at[1]]
+        return math.hypot(max(left - x, x - right, 0), max(top - y, y - bottom, 0))
+
+    return min(((i, j) for i, line in enumerate(lines) for j in range(len(line))),
+               key=distance, default=None)
+
+
+def words_between(lines, one, other):
+    """The boxes from one word (line, word) to another, both included, first to last."""
+    def height(i):
+        return lines[i][0][2] + lines[i][0][4]
+
+    (i, j), (k, m) = sorted((one, other), key=lambda at: (height(at[0]), at))
+    if i == k:
+        return [word[1:] for word in lines[i][j:m + 1]]
+    left = min(lines[i][0][1], lines[k][0][1])
+    right = max(lines[i][-1][3], lines[k][-1][3])
+    inner = sorted((n for n, line in enumerate(lines) if height(i) < height(n) < height(k)
+                    and line[0][1] < right and left < line[-1][3]), key=height)
+    words = [*lines[i][j:], *(word for n in inner for word in lines[n]), *lines[k][:m + 1]]
+    return [word[1:] for word in words]
+
+
 def ninth(area, letter):
     """The part of an area (left, top, right, bottom) that this letter stands for."""
     left, top, right, bottom = area
@@ -677,21 +749,73 @@ def label_targets(windows):
     return dict(zip(names, targets))
 
 
-def place_labels(labels, screen):
-    """Where to draw each label: {text: (left, top, right, bottom)}, side by side."""
+def busy_in(pixels, columns, rows, screen):
+    """How to tell how much is drawn in a box of the screen, from a picture of 1 to CELL pixels."""
+    green = pixels[1::4]
+    x, y = screen[:2]
+
+    def busy(left, top, right, bottom):
+        # Only cells well inside, or the border of a button would count against a label beside it.
+        first, last = max(-((x - left) // CELL) + 1, 1), min((right - x) // CELL, columns)
+        return sum(abs(green[row * columns + i] - green[row * columns + i - 1]) > 12
+                   or abs(green[row * columns + i] - green[(row - 1) * columns + i]) > 12
+                   for row in range(max(-((y - top) // CELL) + 1, 1), min((bottom - y) // CELL, rows))
+                   for i in range(first, last))
+
+    return busy
+
+
+def link_to(place, target):
+    """The point just inside a target where the line from its label ends."""
+    (a, b, c, d), (left, top, right, bottom) = place, target[:4]
+    inset = min(6, (right - left) // 2, (bottom - top) // 2)
+    return (min(max((a + c) // 2, left + inset), right - inset),
+            min(max((b + d) // 2, top + inset), bottom - inset))
+
+
+def place_labels(labels, screen, busy=lambda *box: 0):
+    """Where to draw each label: {text: (left, top, right, bottom)}, next to what it is for.
+
+    It goes where it hides least, as people must still see what they are about to click.
+    """
     x, y, across, down = screen
     placed = {}
+
+    def shared(a, b):
+        return max(0, min(a[2], b[2]) - max(a[0], b[0])) * max(0, min(a[3], b[3]) - max(a[1], b[1]))
+
     for text, (left, top, right, bottom, _) in labels.items():
         width, height = 10 * len(text) + 6, 21
-        # In a corner of the target, or else just outside it.
-        spots = [(min(max(a, x), x + across - width), min(max(b, y), y + down - height))
-                 for b in (top, bottom - height, bottom, top - height)
-                 for a in (left, right - width, right, left - width)]
-        a, b = next((spot for spot in spots if not any(
-            spot[0] < box[2] and box[0] < spot[0] + width and
-            spot[1] < box[3] and box[1] < spot[1] + height
-            for box in placed.values())), spots[0])
-        placed[text] = a, b, a + width, b + height
+        middle, center = (left + right - width) // 2, (top + bottom - height) // 2
+        spots = [(0, middle, bottom), (.1, middle, top - height), (.2, left - width, center),
+                 (.3, right, center), (2, left, bottom), (2, left, top - height),
+                 (2, right - width, bottom), (2, right - width, top - height),
+                 # At a corner it is hard to tell what it is for.
+                 (5, left - width, top - height), (5, right, top - height), (5, left - width, bottom),
+                 (5, right, bottom), (3, right - width, center), (3, left, center),
+                 (3, right - width, top), (3, left, top), (3, right - width, bottom - height),
+                 (3, left, bottom - height)]
+        wide = right - left > 6 * width
+        if wide and bottom - top < 6 * height:  # a row: in its first gap, close to what it says
+            spots += [(-3 + 2 * (a - left) / (right - left), a, center) for a in range(left, right - width, CELL)]
+        reach = left - width, top - height, right + width, bottom + height
+        # What lies around this one, but not what it is a part of.
+        others = [other for other in labels.values() if shared(reach, other) and not (
+            other[0] <= left and other[1] <= top and other[2] >= right and other[3] >= bottom)]
+        taken = [box for box in placed.values() if shared(reach, box)]
+        best = None
+        for cost, a, b in spots:
+            a = min(max(a, x), x + across - width)
+            b = min(max(b, y), y + down - height)
+            box = a, b, a + width, b + height
+            gap = 0 if cost >= 0 else 2 * CELL  # in a row, stay clear of its words
+            cost += busy(a - gap, b - gap // 2, a + width + gap, b + height + gap // 2) + sum(shared(box, other) for other in others) / CELL ** 2 + (
+                1000 * sum(shared(box, other) for other in taken))
+            if not wide:
+                cost += shared(box, (left, top, right, bottom)) / 2 / CELL ** 2
+            if best is None or cost < best[0]:
+                best = cost, box
+        placed[text] = best[1]
     return placed
 
 
@@ -709,6 +833,30 @@ def move_pointer(x, y):
     move_absolute_all_monitors = 0x0001 | 0x8000 | 0x4000
     user32.mouse_event(move_absolute_all_monitors, int((x - left + .5) * 65536 / width),
                        int((y - top + .5) * 65536 / height), 0, 0)
+
+
+def select_and_copy(start, end):
+    """Drag over the text between two points, and have the app copy it."""
+    # shortcut: text that starts in a link or button cannot be dragged over, in most apps.
+    left_down, left_up = BUTTONS[ord("Q")]
+    move_pointer(*end)
+    time.sleep(.08)  # for the app to change the pointer shape
+    if over_text():  # drop an old selection, or else this would drag that text elsewhere
+        user32.mouse_event(left_down, 0, 0, 0, 0)
+        user32.mouse_event(left_up, 0, 0, 0, 0)
+        time.sleep(.05)
+    move_pointer(*start)
+    time.sleep(.03)
+    user32.mouse_event(left_down, 0, 0, 0, 0)
+    for part in (.3, .7, 1):  # apps take a single jump for a click
+        time.sleep(.03)
+        move_pointer(*(round(a + (b - a) * part) for a, b in zip(start, end)))
+    time.sleep(.03)
+    user32.mouse_event(left_up, 0, 0, 0, 0)
+    time.sleep(.08)
+    # Ctrl+Insert, as in a terminal Ctrl+C would stop the program if nothing got selected.
+    for key, flags in ((0x11, 0), (0x2D, 1), (0x2D, 3), (0x11, 2)):
+        user32.keybd_event(key, 0, flags, 0)
 
 
 def monitors():
@@ -937,6 +1085,8 @@ class Overlay:
         self.wanted = None  # the text to find, or None
         self.chosen = 0  # which of the matches Enter clicks
         self.lines, self.matches = None, []  # what the screen says; empty while reading
+        self.choosing = False  # whether text is being chosen, among self.lines
+        self.at = self.mark = None  # the word (line, word) it is at, and the one it began at
         self.buttons = set()  # keys of the mouse buttons now held down
         self.root = tk.Tk()
         self.root.withdraw()
@@ -979,9 +1129,17 @@ class Overlay:
                 if self.picker:
                     self.draw()
             elif isinstance(event, tuple) and event[0] == "words":
-                if self.wanted is not None and self.lines is event[1]:
-                    self.lines = event[2]
-                    self.match()
+                if self.lines is event[1] and (self.wanted is not None or self.choosing):
+                    self.lines = [line for line in event[2] if line]
+                    if self.choosing:
+                        self.at = nearest_word(self.lines, *pointer())
+                        self.choosing = self.at is not None
+                        self.draw()
+                    else:
+                        self.match()
+            elif isinstance(event, tuple) and event[0] == "repeat":
+                if self.choosing and event[1] in STEPS:
+                    self.press(event[1])
             elif isinstance(event, tuple) and event[0] == "labels":
                 self.show_labels(*event[1:])
             elif event == ("up", MAP):
@@ -1029,7 +1187,8 @@ class Overlay:
             if not self.labels:
                 self.draw()
         arrows = [vk for vk in ARROWS if vk in self.keyboard.held]
-        if not (arrows and self.picker and self.picker.cells) or self.wanted is not None:
+        if not (arrows and self.picker and self.picker.cells) or (
+                self.wanted is not None or self.choosing):
             self.glide_start = None
             return
         now = time.perf_counter()
@@ -1159,6 +1318,29 @@ class Overlay:
         self.match()
         return True
 
+    def press_in_text(self, vk):
+        """Return whether the key was meant for choosing text."""
+        if vk in STEPS:
+            if self.at:
+                self.at = step(self.lines, self.at, STEPS[vk])
+        elif vk == MARK:
+            self.mark = None if self.mark else self.at
+        elif vk in (COPY, ENTER):
+            if self.at:
+                boxes = words_between(self.lines, self.mark or self.at, self.at)
+                self.choosing = False
+                self.draw()
+                self.root.update_idletasks()
+                (left, top, _, bottom), (_, high, right, low) = boxes[0], boxes[-1]
+                select_and_copy((left, (top + bottom) // 2), (right, (high + low) // 2))
+                self.picker.start_at(*pointer())
+        else:
+            self.choosing = False
+            self.draw()
+            return vk in (BACKSPACE, CHOOSE)
+        self.draw()
+        return True
+
     def press_in_areas(self, vk):
         """Return whether the key was meant for splitting the monitor in nine."""
         if vk == BACKSPACE:
@@ -1202,7 +1384,10 @@ class Overlay:
         if windows:
             labels.clear()
             labels.update(label_targets(windows))
-            self.places = place_labels(labels, self.picker.screen)
+            x, y, width, height = screen = self.picker.screen
+            columns, rows = width // CELL, height // CELL
+            pixels = capture((x, y, x + width, y + height), columns, rows)  # leaves out the overlay
+            self.places = place_labels(labels, screen, busy_in(pixels, columns, rows, screen))
             self.draw()
         elif not labels:
             self.labels = None  # nothing found
@@ -1258,6 +1443,16 @@ class Overlay:
         elif vk == THIRDS:
             self.areas = [area]
             self.draw()
+        elif vk == CHOOSE and not self.buttons:
+            window = w.RECT()
+            user32.GetWindowRect(w.HWND(user32.GetAncestor(
+                user32.WindowFromPoint(w.POINT(*pointer())), 2)), ctypes.byref(window))
+            area = (max(area[0], window.left), max(area[1], window.top),
+                    min(area[2], window.right), min(area[3], window.bottom))
+            self.choosing, self.at, self.mark, self.lines = True, None, None, []
+            threading.Thread(target=self.look_for_words, args=(self.lines, area),
+                             daemon=True).start()
+            self.draw()
         elif vk == FIND:
             self.wanted, self.lines, self.matches = "", [], []
             threading.Thread(target=self.look_for_words, args=(self.lines, area),
@@ -1275,6 +1470,8 @@ class Overlay:
         if self.labels is not None and self.press_in_labels(vk):
             return
         if self.wanted is not None and self.press_in_find(vk):
+            return
+        if self.choosing and self.press_in_text(vk):
             return
         if self.areas and self.press_in_areas(vk):
             return
@@ -1323,7 +1520,7 @@ class Overlay:
     def close(self):
         self.picker = None
         self.labels, self.typed = None, ""
-        self.areas, self.wanted, self.map = [], None, None
+        self.areas, self.wanted, self.map, self.choosing = [], None, None, False
         self.lens.still = None
         self.lens.below = -1
         self.release_buttons(set(BUTTONS))  # never leave one stuck down
@@ -1339,21 +1536,28 @@ class Overlay:
             self.root.attributes("-alpha", 1)
             canvas.configure(bg=self.CLEAR)
             if self.labels:
-                for text, (x, y, right, bottom) in self.places.items():
-                    if text.startswith(self.typed):
-                        x, y = x - left, y - top
-                        canvas.create_rectangle(x, y, right - left, bottom - top,
-                                                fill="#ffe14d", outline="black")
-                        canvas.create_text(x + 4, y + 10, text=text, anchor="w",
-                                           fill="black", font=("Consolas", -18, "bold"))
+                fill, ink, border = LABEL_COLORS
+                shown = [(text, place) for text, place in self.places.items()
+                         if text.startswith(self.typed)]
+                for text, (a, b, c, d) in shown:  # first, to be below every label
+                    x, y = link_to((a, b, c, d), self.labels[text])
+                    canvas.create_line((a + c) // 2 - left, (b + d) // 2 - top, x - left, y - top,
+                                       fill=fill, width=3)
+                for text, (a, b, c, d) in shown:
+                    canvas.create_rectangle(a - left, b - top, c - left, d - top,
+                                            fill=fill, outline=border)
+                    canvas.create_text(a - left + 4, b - top + 10, text=text, anchor="w",
+                                       fill=ink, font=("Consolas", -18, "bold"))
                 return
             if self.areas:
                 self.draw_ninths(left, top)
             if self.wanted is not None:
                 self.draw_matches(left, top)
+            if self.choosing:
+                self.draw_chosen(left, top)
             for x, y in self.spots:
                 canvas.create_oval(x - left - 4, y - top - 4, x - left + 4, y - top + 4,
-                                   outline="black", fill="#ffe14d")
+                                   outline=LABEL_COLORS[2], fill=LABEL_COLORS[0])
             x, y = picker.center()
             if self.map:
                 area, (a, b, c, d), picture, _ = self.map
@@ -1397,15 +1601,27 @@ class Overlay:
         x, y, right, _ = monitor_at(*pointer())
         self.tag((x + right) // 2 - left - 60, y - top + 8, f"Tìm: {self.wanted}_")
 
+    def draw_chosen(self, left, top):
+        if self.at:
+            for a, b, c, d in words_between(self.lines, self.mark or self.at, self.at):
+                self.canvas.create_rectangle(a - left - 2, b - top - 2, c - left + 2, d - top + 2,
+                                             outline=LABEL_COLORS[0], width=2)
+            _, a, b, c, d = self.lines[self.at[0]][self.at[1]]
+            self.canvas.create_rectangle(a - left - 2, b - top - 2, c - left + 2, d - top + 2,
+                                         outline="#ff3b30", width=3)
+        x, y, right, _ = monitor_at(*pointer())
+        self.tag((x + right) // 2 - left - 120, y - top + 8,
+                 "V: mốc đầu   Y: copy" if self.at else "Đang đọc chữ...")
+
     def tag(self, x, y, text):
-        drawn = self.canvas.create_text(x + 3, y, text=text, anchor="nw", fill="black",
+        drawn = self.canvas.create_text(x + 3, y, text=text, anchor="nw", fill=LABEL_COLORS[1],
                                         font=("Consolas", -16, "bold"))
         a, b, c, d = self.canvas.bbox(drawn)
         self.canvas.tag_lower(self.canvas.create_rectangle(
-            a - 3, b, c + 3, d, fill="#ffe14d", outline="black"), drawn)
+            a - 3, b, c + 3, d, fill=LABEL_COLORS[0], outline=LABEL_COLORS[2]), drawn)
 
     def label(self, x, y, text, pixels):
-        self.canvas.create_text(x, y, text=text, fill="#ffe14d",
+        self.canvas.create_text(x, y, text=text, fill="white",
                                 font=("Consolas", -max(9, int(pixels)), "bold"))
 
 

@@ -2,43 +2,54 @@
 
 # noosmouse
 
-Điều khiển chuột hoàn toàn bằng bàn phím, cho Windows 10 (2004 trở lên) và Windows 11, 64-bit.
+Control the mouse entirely from the keyboard, on Windows 10 (2004 or later) and Windows 11, 64-bit.
 
-## Tải về và chạy
+## Download and run
 
-1. Tải **`noosmouse.exe`** ở trang [Releases](../../releases/latest). Không cần cài đặt, không cần Python.
-2. Bấm đúp để chạy. Nếu Windows báo "Windows protected your PC" (vì app chưa có chữ ký số), chọn **More info**, rồi **Run anyway**.
-3. Chạm phím **Ctrl phải**. Vòng đỏ hiện quanh con trỏ là đã bật; chạm lần nữa để tắt.
+1. Get **`noosmouse.exe`** from the [Releases](../../releases/latest) page. There is nothing to install, and Python is not needed.
+2. Double-click it. If Windows says "Windows protected your PC" (the app is not code-signed yet), choose **More info**, then **Run anyway**.
+3. Tap **Right Ctrl**. A red ring around the pointer means mouse mode is on; tap again to turn it off.
 
-Để xem hướng dẫn hoặc thoát, bấm icon noosmouse cạnh đồng hồ (có thể nằm sau mũi tên `^`).
+For help or to quit, click the noosmouse icon by the clock (it may be behind the `^` arrow). The app's own help and messages are in Vietnamese.
 
-Muốn app tự chạy cùng Windows: bấm `Win+R`, gõ `shell:startup`, rồi đặt shortcut của `noosmouse.exe` vào thư mục vừa mở.
+To start it with Windows: press `Win+R`, enter `shell:startup`, and put a shortcut to `noosmouse.exe` in the folder that opens.
 
-## Phím
+## Keys
 
-| Phím | Việc |
+| Key | What it does |
 |---|---|
-| Mũi tên | Di con trỏ. Giữ `R` để nhanh hơn, `F` để chậm hơn |
-| `Q` `W` `E` | Chuột trái, giữa, phải. `Q` `Q` là click đúp, giữ là kéo |
-| `A` | Gắn nhãn các nút và liên kết; gõ nhãn để click |
-| `D` | Gắn nhãn theo hình, khi `A` tìm thiếu |
-| `T` | Tìm chữ trên màn hình; mũi tên để chọn, `Enter` để click |
-| `Tab` | Hiện lưới; gõ hai chữ của ô để tới đó |
-| `X` | Chia màn hình làm 9 rồi thu hẹp dần |
-| `Space` | Giữ để hiện bản đồ thu nhỏ; thả là tới nơi |
-| `S` | Sang màn hình kế bên |
-| `V` / `G` | Nhớ vị trí này / tới vị trí đã nhớ |
-| `PageUp` `PageDown` `Home` `End` | Cuộn lên, xuống, trái, phải |
-| `Alt+1` | Mở kính lúp. `1` `2` `3` đổi cỡ, giữ `Z` để kính đứng yên, `Esc` để đóng |
-| `F12` | Thoát hẳn, khi đang bật chế độ chuột |
+| Arrows | Move the pointer. Hold `R` to go faster, `F` to go slower |
+| `Q` `W` `E` | Left, middle, right button. `Q` `Q` double-clicks, hold to drag |
+| `A` | Label buttons and links; type a label to click it. Labels sit next to what they are for, so it stays readable |
+| `D` | Label by picture, when `A` finds too little |
+| `T` | Find text on the screen; arrows to choose a match, `Enter` to click it |
+| `C` | Choose text as in Vim, in the window under the pointer (see below) |
+| `Tab` | Show the grid; type the two letters of a cell to go there |
+| `X` | Split the screen in nine and keep narrowing down |
+| `Space` | Hold to show a small map; let go to be at that place |
+| `S` | Go to the next monitor |
+| `V` / `G` | Remember this spot / go to a remembered spot |
+| `PageUp` `PageDown` `Home` `End` | Scroll up, down, left, right |
+| `Alt+1` | Open the magnifier. `1` `2` `3` change its power, hold `Z` to keep it still, `Esc` closes it |
+| `F12` | Quit, while mouse mode is on |
 
-App cần tổ hợp `Alt+1`. Nếu app khác đang dùng tổ hợp này, noosmouse sẽ báo và không chạy.
+While choosing text with `C`:
 
-noosmouse không lưu phím bạn gõ và không kết nối mạng.
+| Key | What it does |
+|---|---|
+| `H` `J` `K` `L`, `W` `B`, arrows | Move by word and line |
+| `0` / `4` | Start / end of the line |
+| `V` | Mark where the selection begins |
+| `Y` or `Enter` | Select and copy (just the one word without `V`) |
+| `Backspace` | Leave without copying |
 
-## Tự đóng gói
+The app needs `Alt+1`. If another app is using it, noosmouse says so and does not start.
 
-Cần Python 3.13. Lệnh sau chạy test, tạo `dist\noosmouse.exe`, rồi cài và mở app trên máy bạn:
+noosmouse does not store what you type and does not connect to the network.
+
+## Build it yourself
+
+Needs Python 3.13. This runs the tests, makes `dist\noosmouse.exe`, then installs and starts it on your PC:
 
 ```
 powershell -ExecutionPolicy Bypass -File build.ps1

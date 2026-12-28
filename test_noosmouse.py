@@ -5,9 +5,9 @@ import queue
 from types import SimpleNamespace
 
 import noosmouse
-from noosmouse import (BACKSPACE, ENTER, ESC, GRID, Keyboard, Lens, Overlay, Picker, carry, find_drawn, find_text,
-                          is_target, label_targets, map_frame, ninth, on_next_monitor,
-                          place_labels, plain, without_wrappers)
+from noosmouse import (BACKSPACE, ENTER, ESC, GRID, Keyboard, Lens, Overlay, Picker, busy_in, carry, find_drawn, find_text,
+                          is_target, label_targets, map_frame, nearest_word, ninth, on_next_monitor,
+                          place_labels, plain, step, without_wrappers, words_between)
 
 # A monitor to the left of the main one has negative coordinates.
 p = Picker((-2600, 0, 2600, 1300))
@@ -101,7 +101,15 @@ boxes = list(crowded.values())
 assert not any(a[0] < b[2] and b[0] < a[2] and a[1] < b[3] and b[1] < a[3]
                for i, a in enumerate(boxes) for b in boxes[:i])
 assert all(-100 <= a[0] and a[2] <= 300 and 0 <= a[1] and a[3] <= 300 for a in boxes)
-assert place_labels({"F": button}, (0, 0, 99, 99)) == {"F": (10, 10, 26, 31)}  # its corner
+assert place_labels({"F": button}, (0, 0, 99, 99)) == {"F": (22, 30, 38, 51)}  # below, not on it
+dots = bytearray(10 * 10 * 4)
+dots[(5 * 10 + 5) * 4 + 1] = 200  # one cell of 4 pixels, on a screen that starts at -40
+busy = busy_in(bytes(dots), 10, 10, (-40, 0, 40, 40))
+assert busy(-28, 12, -8, 32) and not busy(-20, 20, -4, 36)  # not at its very edge
+assert not busy(-36, 4, -24, 16) and not busy(-60, -20, -30, 10)
+free = place_labels({"F": (40, 40, 80, 60, True)}, (0, 0, 400, 400),
+                    lambda left, top, right, bottom: 9 * (bottom > 60))
+assert free == {"F": (52, 19, 68, 40)}  # above, as below is taken
 assert len(many) == 676 and {len(text) for text in many} == {2}
 
 assert plain("Đã gửi, nh6m!") == "DAGUINHOM"
@@ -156,4 +164,22 @@ for factor in noosmouse.LENSES.values():
     # What it shows fills the glass, which has its middle at the still point.
     assert Lens.on_glass(lens, left, top) == (500, 200)
     assert Lens.on_glass(lens, right, bottom) == (900, 600)
+# Two lines and a short one in one column, with a sidebar to the left at the same heights.
+page = [[("s1", 0, 0, 40, 10)], [("a", 100, 0, 140, 10), ("b", 150, 0, 190, 10)],
+        [("s2", 0, 20, 40, 30)], [("c", 100, 20, 140, 30), ("d", 150, 20, 190, 30)],
+        [("e", 100, 40, 140, 50)]]
+assert nearest_word(page, 152, 14) == (1, 1) and nearest_word([], 0, 0) is None
+for at, way, to in (((1, 0), "on", (1, 1)), ((1, 1), "on", (3, 0)), ((3, 0), "back", (1, 1)),
+                    ((1, 1), "down", (3, 1)), ((3, 1), "down", (4, 0)), ((3, 1), "up", (1, 1)),
+                    ((3, 1), "start", (3, 0)), ((3, 0), "end", (3, 1)),
+                    ((1, 0), "back", (1, 0)), ((4, 0), "on", (4, 0))):  # stays at the ends
+    assert step(page, at, way) == to, (at, way)
+names = {word[1:]: word[0] for line in page for word in line}
+for one, other, chosen in (((1, 1), (4, 0), "bcde"), ((4, 0), (1, 1), "bcde"),  # not the sidebar
+                           ((1, 1), (1, 0), "ab"), ((3, 0), (3, 0), "c")):
+    assert "".join(names[box] for box in words_between(page, one, other)) == chosen
+
+keyboard.lens_on = False
+assert swallowed(ord("J")) and swallowed(ord("J"))  # held down
+assert [keyboard.events.get() for _ in range(2)] == [ord("J"), ("repeat", ord("J"))]
 print("ok")
