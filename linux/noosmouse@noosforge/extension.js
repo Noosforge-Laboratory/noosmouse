@@ -1,4 +1,5 @@
-// noosmouse for GNOME: move and click the mouse from the keyboard, with the keys of the Windows version.
+// noosmouse for GNOME: move and click the mouse from the keyboard, with the keys of the Windows version,
+// except that F9 turns it on and off: Right Ctrl did not reach GNOME from every keyboard.
 //
 // The keys are taken as shell shortcuts and not with a modal grab, because a modal grab would also keep the clicks
 // from the apps. A shortcut with TRIGGER_RELEASE tells both when its key goes down and when it comes up again.
@@ -12,7 +13,7 @@ import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 import {Extension} from 'resource:///org/gnome/shell/extensions/extension.js';
 import * as L from './logic.js';
 
-const TOGGLE = 'Control_R', SHORTCUT = '<Super><Alt>m', TAP_MS = 400, TICK_MS = 12;
+const TOGGLE = 'F9', SHORTCUT = '<Super><Alt>m', TICK_MS = 12;
 const BUTTONS = {q: Clutter.BUTTON_PRIMARY, w: Clutter.BUTTON_MIDDLE, e: Clutter.BUTTON_SECONDARY};
 const PACES = {r: 3, f: .25}; // held with the arrows
 const SCROLLS = {Page_Up: 'UP', Page_Down: 'DOWN', Home: 'LEFT', End: 'RIGHT'};
@@ -37,7 +38,7 @@ export default class Noosmouse extends Extension {
             [global.display, global.display.connect('grab-op-begin', () => this.listenInDrag())],
             [Main.layoutManager, Main.layoutManager.connect('monitors-changed', () => this.close())],
         ];
-        this.grab(TOGGLE); this.grab(SHORTCUT); // not every keyboard has a Right Ctrl
+        this.grab(TOGGLE); this.grab(SHORTCUT); // not every keyboard has an F9 of its own
     }
 
     disable() {
@@ -72,8 +73,7 @@ export default class Noosmouse extends Extension {
     }
 
     down(key) {
-        if (key === TOGGLE) { this.watchTap(); return; }
-        if (key === SHORTCUT) { this.on ? this.close() : this.open(); return; }
+        if (key === TOGGLE || key === SHORTCUT) { this.on ? this.close() : this.open(); return; }
         if (!this.on) return;
         if (key === '<Control>q') key = 'q';
         if (!(key in SCROLLS)) this.held.set(key, {since: now(), mods: this.mods()});
@@ -95,22 +95,6 @@ export default class Noosmouse extends Extension {
         });
     }
     mods() { return global.get_pointer()[2] & (Clutter.ModifierType.SHIFT_MASK | Clutter.ModifierType.CONTROL_MASK | Clutter.ModifierType.MOD1_MASK | Clutter.ModifierType.MOD4_MASK); }
-
-    /** Right Ctrl alone turns the mode on or off; with another key or a click in between it is only a Ctrl.
-     *  The mouse may move meanwhile: a hand on it is never quite still. */
-    watchTap() {
-        if (this.tapping) return;
-        const idle = global.backend.get_core_idle_monitor(), start = now(), tracker = global.backend.get_cursor_tracker();
-        const place = () => { const [at] = tracker.get_pointer(); return `${at.x} ${at.y}`; };
-        let last = 30, at = place(); this.tapping = true;
-        this.after(8, () => {
-            const time = now() - start;
-            if (!(global.get_pointer()[2] & Clutter.ModifierType.CONTROL_MASK)) { this.tapping = false; if (time < TAP_MS) this.on ? this.close() : this.open(); return false; }
-            const input = time - idle.get_idletime(), here = place(), moved = here !== at, other = input > last + 2 && !moved; at = here; last = Math.max(last, input);
-            if (time > TAP_MS || other || global.get_pointer()[2] & 0x1f00) { this.after(TAP_MS, () => { this.tapping = false; }); return false; } // something else happened
-            return true;
-        });
-    }
 
     // ---- the pointer
     screens() { return Main.layoutManager.monitors.map(m => [m.x, m.y, m.x + m.width, m.y + m.height]); }
