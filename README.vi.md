@@ -71,6 +71,8 @@ flowchart LR
 
 ## Cài đặt
 
+> **Dùng Linux (GNOME)?** Đã có bản đầu tiên với các phím chính: xem [linux/README.md](linux/README.md) (tiếng Anh). Phần dưới đây dành cho Windows.
+
 1. Tải **`noosmouse.exe`** ở trang [Releases](../../releases). Nếu ở đó chưa có phiên bản nào, hãy [tự build](#tự-build). Không phải cài gì, cũng không cần Python.
 2. Bấm đúp để chạy. Nếu Windows báo "Windows protected your PC" (ứng dụng chưa được ký số), chọn **More info**, rồi **Run anyway**.
 3. Gõ **Ctrl phải**. Vòng đỏ quanh con trỏ nghĩa là đang ở chế độ chuột; gõ lần nữa để tắt.
@@ -120,7 +122,7 @@ powershell -ExecutionPolicy Bypass -File build.ps1
 
 ## Giới hạn
 
-- Chỉ chạy trên Windows 64-bit.
+- Bản này dành cho Windows 64-bit. [Bản Linux](linux/README.md) có ít chức năng hơn.
 - Ứng dụng cần `Alt+1`. Nếu ứng dụng khác đang dùng tổ hợp này, noosmouse sẽ báo và không chạy.
 - Chữ được lấy thẳng từ ứng dụng, đúng như đã viết. Với ứng dụng không hỗ trợ, noosmouse kéo chuột qua chữ để chọn.
 - `T` và `D` đọc ảnh màn hình nên có thể bỏ sót hoặc đọc sai.

@@ -71,6 +71,8 @@ flowchart LR
 
 ## Install
 
+> **On Linux (GNOME)?** There is a first version with the main keys: see [linux/README.md](linux/README.md). What follows is for Windows.
+
 1. Get **`noosmouse.exe`** from the [Releases](../../releases) page. If no version is listed there yet, [build it yourself](#build-it-yourself). There is nothing to install, and Python is not needed.
 2. Double-click it. If Windows says "Windows protected your PC" (the app is not code-signed yet), choose **More info**, then **Run anyway**.
 3. Tap **Right Ctrl**. A red ring around the pointer means mouse mode is on; tap again to turn it off.
@@ -120,7 +122,7 @@ powershell -ExecutionPolicy Bypass -File build.ps1
 
 ## Limits
 
-- Windows only, 64-bit.
+- This version is for 64-bit Windows. The [Linux version](linux/README.md) has fewer functions.
 - The app needs `Alt+1`. If another app is using it, noosmouse says so and does not start.
 - The text comes from the app itself, exactly as written. For apps that do not offer it, noosmouse drags over the text with the mouse instead.
 - `T` and `D` read a picture of the screen, so they can miss or misread things.
