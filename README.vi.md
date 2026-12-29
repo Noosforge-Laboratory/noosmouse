@@ -29,6 +29,14 @@
 
 > **Tác giả:** [@BlackMatter-egne](https://github.com/BlackMatter-egne)
 
+![Nhãn trên từng nút và link: gõ chữ để bấm](docs/images/labels.png)
+
+| Lưới | Chín phần |
+|---|---|
+| ![Lưới, mỗi ô có hai chữ cái](docs/images/grid.png) | ![Màn hình chia chín phần](docs/images/nine-parts.png) |
+
+Ảnh chụp thật khi noosmouse chạy trên Windows.
+
 ## Tính năng
 
 | Phần | Làm được gì |
