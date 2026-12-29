@@ -1,6 +1,6 @@
 # noosmouse for Linux (GNOME)
 
-The keys of [noosmouse for Windows](../README.md), as a GNOME Shell extension. Works on Wayland, needs no root, does not store what you type and does not connect to the network.
+The keys of [noosmouse for Windows](../README.md), except the one that turns it on, as a GNOME Shell extension. Works on Wayland, needs no root, does not store what you type and does not connect to the network.
 
 ![Labels on the buttons of Files and of GNOME itself](../docs/images/linux-labels.png)
 
@@ -18,7 +18,9 @@ Log out and in again, then run `gnome-extensions enable noosmouse@noosforge`. To
 
 ## Keys
 
-Tap **Right Ctrl** to turn mouse mode on or off, or press `Super+Alt+M` if your keyboard has no Right Ctrl. A red ring shows that it is on.
+Press **F9** to turn mouse mode on or off, or `Super+Alt+M` if F9 is hard to reach on your keyboard. A red ring shows that it is on.
+
+The Windows version uses Right Ctrl instead. While the extension is enabled, F9 on its own does not reach your apps; F9 with Ctrl, Alt, Shift or Super still does.
 
 | Key | What it does |
 |---|---|
