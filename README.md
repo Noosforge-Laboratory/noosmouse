@@ -29,6 +29,14 @@
 
 > **Author:** [@BlackMatter-egne](https://github.com/BlackMatter-egne)
 
+![Labels on every button and link: type the letters to click](docs/images/labels.png)
+
+| Grid | Nine parts |
+|---|---|
+| ![A grid with two letters in every cell](docs/images/grid.png) | ![The screen split in nine](docs/images/nine-parts.png) |
+
+Real screenshots of noosmouse running on Windows.
+
 ## Features
 
 | Part | What it does |
