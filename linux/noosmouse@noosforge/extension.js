@@ -12,7 +12,7 @@ import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 import {Extension} from 'resource:///org/gnome/shell/extensions/extension.js';
 import * as L from './logic.js';
 
-const TOGGLE = 'Control_R', TAP_MS = 400, TICK_MS = 12;
+const TOGGLE = 'Control_R', SHORTCUT = '<Super><Alt>m', TAP_MS = 400, TICK_MS = 12;
 const BUTTONS = {q: Clutter.BUTTON_PRIMARY, w: Clutter.BUTTON_MIDDLE, e: Clutter.BUTTON_SECONDARY};
 const PACES = {r: 3, f: .25}; // held with the arrows
 const SCROLLS = {Page_Up: 'UP', Page_Down: 'DOWN', Home: 'LEFT', End: 'RIGHT'};
@@ -37,7 +37,7 @@ export default class Noosmouse extends Extension {
             [global.display, global.display.connect('grab-op-begin', () => this.listenInDrag())],
             [Main.layoutManager, Main.layoutManager.connect('monitors-changed', () => this.close())],
         ];
-        this.grab(TOGGLE);
+        this.grab(TOGGLE); this.grab(SHORTCUT); // not every keyboard has a Right Ctrl
     }
 
     disable() {
@@ -73,6 +73,7 @@ export default class Noosmouse extends Extension {
 
     down(key) {
         if (key === TOGGLE) { this.watchTap(); return; }
+        if (key === SHORTCUT) { this.on ? this.close() : this.open(); return; }
         if (!this.on) return;
         if (key === '<Control>q') key = 'q';
         if (!(key in SCROLLS)) this.held.set(key, {since: now(), mods: this.mods()});
@@ -95,14 +96,18 @@ export default class Noosmouse extends Extension {
     }
     mods() { return global.get_pointer()[2] & (Clutter.ModifierType.SHIFT_MASK | Clutter.ModifierType.CONTROL_MASK | Clutter.ModifierType.MOD1_MASK | Clutter.ModifierType.MOD4_MASK); }
 
-    /** Right Ctrl alone turns the mode on or off; with another key or a click in between it is only a Ctrl. */
+    /** Right Ctrl alone turns the mode on or off; with another key or a click in between it is only a Ctrl.
+     *  The mouse may move meanwhile: a hand on it is never quite still. */
     watchTap() {
         if (this.tapping) return;
-        const idle = global.backend.get_core_idle_monitor(), start = now(); this.tapping = true;
+        const idle = global.backend.get_core_idle_monitor(), start = now(), tracker = global.backend.get_cursor_tracker();
+        const place = () => { const [at] = tracker.get_pointer(); return `${at.x} ${at.y}`; };
+        let last = 30, at = place(); this.tapping = true;
         this.after(8, () => {
             const time = now() - start;
             if (!(global.get_pointer()[2] & Clutter.ModifierType.CONTROL_MASK)) { this.tapping = false; if (time < TAP_MS) this.on ? this.close() : this.open(); return false; }
-            if (time > TAP_MS || time - idle.get_idletime() > 30) { this.after(TAP_MS, () => { this.tapping = false; }); return false; } // something else happened
+            const input = time - idle.get_idletime(), here = place(), moved = here !== at, other = input > last + 2 && !moved; at = here; last = Math.max(last, input);
+            if (time > TAP_MS || other || global.get_pointer()[2] & 0x1f00) { this.after(TAP_MS, () => { this.tapping = false; }); return false; } // something else happened
             return true;
         });
     }
@@ -163,7 +168,7 @@ export default class Noosmouse extends Extension {
         this.on = false; this.reset();
         for (const key of [...this.buttons]) this.release(key); // never leave one stuck down
         this.held.clear(); this.gliding = null;
-        this.ungrab([...this.ids.values()].filter(key => key !== TOGGLE));
+        this.ungrab([...this.ids.values()].filter(key => key !== TOGGLE && key !== SHORTCUT));
         this.sheet.hide(); this.ring.hide();
     }
     draw() {

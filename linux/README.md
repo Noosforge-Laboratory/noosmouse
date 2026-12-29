@@ -18,7 +18,7 @@ Log out and in again, then run `gnome-extensions enable noosmouse@noosforge`. To
 
 ## Keys
 
-Tap **Right Ctrl** to turn mouse mode on or off. A red ring shows that it is on.
+Tap **Right Ctrl** to turn mouse mode on or off, or press `Super+Alt+M` if your keyboard has no Right Ctrl. A red ring shows that it is on.
 
 | Key | What it does |
 |---|---|
