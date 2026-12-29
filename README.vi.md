@@ -139,7 +139,7 @@ Vui lòng không mở issue công khai cho lỗi bảo mật. Đọc [chính sá
 
 ## Giấy phép
 
-Tác giả chưa chọn giấy phép. Khi chưa có file `LICENSE`, mọi quyền thuộc về tác giả.
+[Apache-2.0](LICENSE).
 
 ---
 
