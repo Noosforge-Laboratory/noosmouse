@@ -1,0 +1,8 @@
+{
+  "uuid": "noosmouse@noosforge",
+  "name": "noosmouse",
+  "description": "Move and click the mouse from the keyboard. Tap Right Ctrl to turn it on or off.",
+  "url": "https://github.com/Noosforge-Laboratory/noosmouse",
+  "shell-version": ["50"],
+  "version-name": "0.1.0"
+}
