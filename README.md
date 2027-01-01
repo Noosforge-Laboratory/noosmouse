@@ -149,7 +149,7 @@ Please do not open a public issue for a security problem. Read the [security pol
 
 ## License
 
-The author has not chosen a license yet. Until a `LICENSE` file is added, all rights stay with the author.
+[Apache-2.0](LICENSE).
 
 ---
 
